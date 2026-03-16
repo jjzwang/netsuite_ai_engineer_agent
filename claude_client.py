@@ -5,6 +5,7 @@
 # retry logic with exponential backoff and structured tool_use parsing.
 
 import logging
+import re
 import time
 from dataclasses import dataclass
 from typing import Any, Optional, Union
@@ -42,6 +43,24 @@ class EscalateResponse:
 
 
 ClaudeResponse = Union[MessageResponse, SubmitTicketResponse, EscalateResponse]
+
+
+# ─── Internal Tag Patterns to Strip ──────────────────────────────────────────
+# Claude may output internal state tracking in XML-style tags that must never
+# be shown to the user. Add patterns here as needed.
+
+_INTERNAL_TAG_PATTERNS = [
+    re.compile(r"<state>.*?</state>", re.DOTALL),
+    re.compile(r"<internal>.*?</internal>", re.DOTALL),
+    re.compile(r"<tracking>.*?</tracking>", re.DOTALL),
+]
+
+
+def _strip_internal_tags(text: str) -> str:
+    """Remove any internal state/tracking tags Claude may include in its response."""
+    for pattern in _INTERNAL_TAG_PATTERNS:
+        text = pattern.sub("", text)
+    return text.strip()
 
 
 # ─── API Client ──────────────────────────────────────────────────────────────
@@ -147,6 +166,9 @@ def _parse_response(response: Any) -> ClaudeResponse:
             )
 
     if text_content:
-        return MessageResponse(text=text_content)
+        # Strip any internal state/tracking tags before returning to user
+        clean_text = _strip_internal_tags(text_content)
+        if clean_text:
+            return MessageResponse(text=clean_text)
 
     raise RuntimeError("Claude returned empty response with no text or tool calls.")
