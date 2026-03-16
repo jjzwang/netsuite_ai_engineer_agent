@@ -3,6 +3,9 @@
 # =============================================================================
 # Handles all communication with the Anthropic Claude API, including
 # retry logic with exponential backoff and structured tool_use parsing.
+#
+# Uses the prompt_builder to assemble a focused system prompt per turn
+# instead of sending the full monolithic prompt every time.
 
 import logging
 import re
@@ -12,7 +15,8 @@ from typing import Any, Optional, Union
 
 import anthropic
 
-from config import CLAUDE_MODEL, CLAUDE_TOOLS, SYSTEM_PROMPT
+from config import CLAUDE_MODEL, CLAUDE_TOOLS
+from prompt_builder import assemble_prompt
 
 logger = logging.getLogger(__name__)
 
@@ -76,8 +80,9 @@ def call_claude(
     """
     Call the Claude API with the full conversation history.
 
-    Uses tool_use to get structured JSON output for submit_ticket
-    and escalate actions, eliminating fragile string parsing.
+    The system prompt is assembled dynamically per turn by the prompt_builder,
+    which selects the appropriate phase instructions and domain probes based
+    on the conversation state.
 
     Args:
         message_history: List of {"role": "user"|"assistant", "content": str}
@@ -88,6 +93,9 @@ def call_claude(
     """
     client = anthropic.Anthropic(api_key=api_key)
 
+    # Assemble the system prompt for this specific turn
+    system_prompt = assemble_prompt(message_history)
+
     last_error: Optional[Exception] = None
 
     for attempt in range(MAX_RETRIES + 1):
@@ -95,7 +103,7 @@ def call_claude(
             response = client.messages.create(
                 model=CLAUDE_MODEL,
                 max_tokens=2048,
-                system=SYSTEM_PROMPT,
+                system=system_prompt,
                 tools=CLAUDE_TOOLS,
                 messages=message_history,
             )

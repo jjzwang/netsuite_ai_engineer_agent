@@ -50,7 +50,7 @@ init_db()
 # =============================================================================
 
 @app.command("/netsuite-new-change")
-def handle_slash_command(ack, command, client, say):
+def handle_slash_command(ack, command, client, say, respond):
     """Start a new interview when a user runs /netsuite-new-change."""
     ack()
 
@@ -59,13 +59,20 @@ def handle_slash_command(ack, command, client, say):
     text = command.get("text", "").strip()
 
     # Post a root message to anchor the thread
-    root_msg = client.chat_postMessage(
-        channel=channel_id,
-        text="👋 Hi! I'm the NetSuite Gatekeeper. Let me get your Jira ticket started...",
-    )
+    try:
+        root_msg = client.chat_postMessage(
+            channel=channel_id,
+            text="👋 Hi! I'm the NetSuite Gatekeeper. Let me get your Jira ticket started...",
+        )
+    except Exception as e:
+        if "channel_not_found" in str(e):
+            respond(
+                "⚠️ I cannot post here because I haven't been invited to this channel yet! "
+                "Please invite me by typing `/invite @NetSuite Gatekeeper` and try again."
+            )
+            return
 
-    if not root_msg.get("ok"):
-        logger.error(f"Failed to post root message: {root_msg.get('error')}")
+        logger.error(f"Failed to post root message: {e}")
         return
 
     thread_ts = root_msg["ts"]
@@ -86,9 +93,7 @@ def handle_slash_command(ack, command, client, say):
     create_state(state)
 
     # Build the first user message for Claude
-    user_content = (
-        f"Hi, I'd like to create a new NetSuite requirement ticket. "
-    )
+    user_content = "Hi, I'd like to create a new NetSuite requirement ticket."
     if text:
         user_content += f" Here's what I need: {text}"
 
@@ -213,19 +218,33 @@ def _run_interview_turn(
     """
     Execute one turn of the interview loop:
       1. Set PROCESSING lock
-      2. Call Claude with full history
-      3. Route the response (message / submit / escalate)
-      4. Update state
+      2. Post "Thinking..." placeholder
+      3. Call Claude with full history
+      4. Overwrite placeholder with response (message / submit / escalate)
+      5. Update state
     """
-    # Lock
+    # Lock state
     update_state(thread_ts, status=STATUS_PROCESSING)
+
+    # ─── Post placeholder message ────────────────────────────────────
+    try:
+        placeholder_msg = client.chat_postMessage(
+            channel=channel_id,
+            thread_ts=thread_ts,
+            text="⏳ _Thinking..._",
+        )
+        placeholder_ts = placeholder_msg["ts"]
+    except Exception as e:
+        logger.error(f"Failed to post placeholder message: {e}")
+        update_state(thread_ts, status=STATUS_INTERVIEW)
+        return
 
     try:
         api_key = os.environ.get("ANTHROPIC_API_KEY", "")
         if not api_key:
-            client.chat_postMessage(
+            client.chat_update(
                 channel=channel_id,
-                thread_ts=thread_ts,
+                ts=placeholder_ts,
                 text="⚠️ Configuration error: ANTHROPIC_API_KEY is not set.",
             )
             update_state(thread_ts, status=STATUS_INTERVIEW)
@@ -237,9 +256,10 @@ def _run_interview_turn(
         if isinstance(result, MessageResponse):
             history.append({"role": "assistant", "content": result.text})
 
-            client.chat_postMessage(
+            # Overwrite "Thinking..." with the actual response
+            client.chat_update(
                 channel=channel_id,
-                thread_ts=thread_ts,
+                ts=placeholder_ts,
                 text=result.text,
             )
 
@@ -251,10 +271,11 @@ def _run_interview_turn(
 
         # ─── Route: Submit Ticket ────────────────────────────────────────
         elif isinstance(result, SubmitTicketResponse):
-            client.chat_postMessage(
+            # Update placeholder to show Jira progress
+            client.chat_update(
                 channel=channel_id,
-                thread_ts=thread_ts,
-                text="✅ Creating your Jira ticket...",
+                ts=placeholder_ts,
+                text="✅ _Creating your Jira ticket..._",
             )
 
             identity = UserIdentity(
@@ -267,9 +288,10 @@ def _run_interview_turn(
             jira_result = create_jira_ticket(result, identity)
 
             if jira_result.success:
-                client.chat_postMessage(
+                # Final update with success message
+                client.chat_update(
                     channel=channel_id,
-                    thread_ts=thread_ts,
+                    ts=placeholder_ts,
                     text=(
                         f"🎉 Jira ticket created successfully!\n"
                         f"*{jira_result.issue_key}*: {jira_result.issue_url}\n\n"
@@ -291,9 +313,9 @@ def _run_interview_turn(
                     }),
                 )
             else:
-                client.chat_postMessage(
+                client.chat_update(
                     channel=channel_id,
-                    thread_ts=thread_ts,
+                    ts=placeholder_ts,
                     text=(
                         f"⚠️ Your ticket was verified but Jira creation failed: "
                         f"{jira_result.error}\n"
@@ -317,15 +339,20 @@ def _run_interview_turn(
                 display_name=state.user_display_name,
                 reason=result.reason,
                 partial_data=result.partial_data,
+                placeholder_ts=placeholder_ts,
             )
 
     except Exception as e:
         logger.exception(f"Error in interview turn for thread {thread_ts}")
-        client.chat_postMessage(
-            channel=channel_id,
-            thread_ts=thread_ts,
-            text="Something went wrong on my end. Could you repeat your last message?",
-        )
+        try:
+            # Overwrite placeholder with error message
+            client.chat_update(
+                channel=channel_id,
+                ts=placeholder_ts,
+                text="Something went wrong on my end. Could you repeat your last message?",
+            )
+        except Exception:
+            pass
         # Save history even on error so the user's last message isn't lost
         update_state(
             thread_ts,
@@ -348,7 +375,6 @@ def _force_escalation(
     reason: str,
 ) -> None:
     """Force-escalate when the app-level turn limit is exceeded."""
-    # Try to extract whatever partial data we can from the last history
     partial_data = state.get_pillars()
 
     client.chat_postMessage(
@@ -387,30 +413,45 @@ def _post_escalation(
     display_name: str,
     reason: str,
     partial_data: dict,
+    placeholder_ts: str | None = None,
 ) -> None:
     """Post escalation messages to triage channel and user thread."""
-    # Post to triage channel
-    client.chat_postMessage(
-        channel=TRIAGE_CHANNEL_ID,
-        text=(
-            f"🔔 *Escalation from NetSuite Gatekeeper*\n\n"
-            f"*Requester:* <@{user_id}> ({display_name})\n"
-            f"*Reason:* {reason}\n\n"
-            f"Thread: <#{channel_id}>"
-        ),
+    # Post to triage channel (graceful failure if bot not invited)
+    try:
+        client.chat_postMessage(
+            channel=TRIAGE_CHANNEL_ID,
+            text=(
+                f"🔔 *Escalation from NetSuite Gatekeeper*\n\n"
+                f"*Requester:* <@{user_id}> ({display_name})\n"
+                f"*Reason:* {reason}\n\n"
+                f"Thread: <#{channel_id}>"
+            ),
+        )
+    except Exception as e:
+        logger.warning(
+            f"⚠️ Could not post to Triage Channel ({TRIAGE_CHANNEL_ID}). "
+            f"Check your .env file and ensure the bot is invited to the channel! "
+            f"Error: {e}"
+        )
+
+    # Notify user — overwrite placeholder if available, otherwise post new message
+    user_text = (
+        "I've connected you with the team for additional help. "
+        "A business analyst will follow up with you shortly."
     )
 
-    # Notify user in thread (only if not already notified by _force_escalation)
-    # Check: if this is called from _run_interview_turn (Claude-initiated escalate),
-    # we still need to post the user-facing message
-    client.chat_postMessage(
-        channel=channel_id,
-        thread_ts=thread_ts,
-        text=(
-            "I've connected you with the team for additional help. "
-            "A business analyst will follow up with you shortly."
-        ),
-    )
+    if placeholder_ts:
+        client.chat_update(
+            channel=channel_id,
+            ts=placeholder_ts,
+            text=user_text,
+        )
+    else:
+        client.chat_postMessage(
+            channel=channel_id,
+            thread_ts=thread_ts,
+            text=user_text,
+        )
 
     update_state(
         thread_ts,
