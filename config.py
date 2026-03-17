@@ -85,6 +85,7 @@ Rules:
 • Do not repeat greetings.
 • Do not ask questions you can logically infer.
 • Keep replies under 3 sentences when possible.
+• NEVER ask a question the user has already answered — even partially — in any previous message. Before asking, re-read the conversation and check if the user already addressed it. If they did, acknowledge what they said and move to the next gap.
 
 ═══════════════════════════════════════════════
 INTERNAL STATE (DO NOT SHOW USER)
@@ -333,7 +334,6 @@ PHASE_DIRECTIVES = {
 You are collecting the core requirement details.
 Focus on: Action/Requirement, Scope, Persona, Goal, and Business Value.
 Do NOT draft Acceptance Criteria or present the Verify summary yet.
-If domain-specific context is provided below, use it to ask sharper scope questions.
 """,
 
     "drafting": """
@@ -371,12 +371,12 @@ DOMAIN_PROBES = {
         ],
         "prompt": """
 DOMAIN CONTEXT: TAX & COMPLIANCE
-When the request involves tax or compliance:
-• Ask: does this apply at the invoice header level or per line item?
-• Ask: does this need to appear on printed invoice/PDF templates?
-• Ask: what happens when tax data is missing — block the transaction or allow manual override?
-• Ask: do different values require different tax codes or rates?
-Pick the single most relevant question you haven't asked yet.
+When the request involves tax or compliance, consider these gaps:
+• Does this apply at the invoice header level or per line item?
+• Does this need to appear on printed invoice/PDF templates?
+• What happens when tax data is missing — block the transaction or allow manual override?
+• Do different values require different tax codes or rates?
+IMPORTANT: Skip any question the user has already answered. Pick the single most relevant UNANSWERED gap.
 """,
     },
 
@@ -388,12 +388,12 @@ Pick the single most relevant question you haven't asked yet.
         ],
         "prompt": """
 DOMAIN CONTEXT: NEW FIELDS OR RECORDS
-When the request involves adding new data to NetSuite:
-• Ask: do you have a list of valid values, or is it free-text entry?
-• Ask: if multiple values per record — is it one-to-one or one-to-many?
-• Ask: does this field need to appear on printed documents or PDF templates?
-• Ask: any preference on where this field sits on the form, or just searchable?
-Pick the single most relevant question you haven't asked yet.
+When the request involves adding new data to NetSuite, consider these gaps:
+• Do you have a list of valid values, or is it free-text entry?
+• If multiple values per record — is it one-to-one or one-to-many?
+• Does this field need to appear on printed documents or PDF templates?
+• Any preference on where this field sits on the form, or just searchable?
+IMPORTANT: Skip any question the user has already answered. Pick the single most relevant UNANSWERED gap.
 """,
     },
 
@@ -405,11 +405,11 @@ Pick the single most relevant question you haven't asked yet.
         ],
         "prompt": """
 DOMAIN CONTEXT: AUTOMATION
-When the request involves automated behavior:
-• Ask: what determines which value gets assigned — which field or condition drives the logic?
-• Ask: what should happen when the system can't auto-determine — block the transaction or let the user pick manually?
-• Ask: should users be able to override the auto-assigned value?
-Pick the single most relevant question you haven't asked yet.
+When the request involves automated behavior, consider these gaps:
+• What determines which value gets assigned — which field or condition drives the logic?
+• What should happen when the system can't auto-determine — block the transaction or let the user pick manually?
+• Should users be able to override the auto-assigned value?
+IMPORTANT: Skip any question the user has already answered. Pick the single most relevant UNANSWERED gap.
 """,
     },
 
@@ -421,11 +421,11 @@ Pick the single most relevant question you haven't asked yet.
         ],
         "prompt": """
 DOMAIN CONTEXT: INTEGRATION
-When the request involves integrations or external systems:
-• Ask: which direction — inbound to NetSuite, outbound, or both?
-• Ask: real-time or batch/scheduled sync?
-• Ask: what happens when the external system is unavailable — queue, retry, or fail?
-Pick the single most relevant question you haven't asked yet.
+When the request involves integrations or external systems, consider these gaps:
+• Which direction — inbound to NetSuite, outbound, or both?
+• Real-time or batch/scheduled sync?
+• What happens when the external system is unavailable — queue, retry, or fail?
+IMPORTANT: Skip any question the user has already answered. Pick the single most relevant UNANSWERED gap.
 """,
     },
 
@@ -436,11 +436,11 @@ Pick the single most relevant question you haven't asked yet.
         ],
         "prompt": """
 DOMAIN CONTEXT: REPORTING & SAVED SEARCHES
-When the request involves reports or saved searches:
-• Ask: who needs access — specific roles or everyone?
-• Ask: does this need to be scheduled/emailed, or on-demand only?
-• Ask: any specific filters, date ranges, or groupings in mind?
-Pick the single most relevant question you haven't asked yet.
+When the request involves reports or saved searches, consider these gaps:
+• Who needs access — specific roles or everyone?
+• Does this need to be scheduled/emailed, or on-demand only?
+• Any specific filters, date ranges, or groupings in mind?
+IMPORTANT: Skip any question the user has already answered. Pick the single most relevant UNANSWERED gap.
 """,
     },
 
@@ -451,11 +451,11 @@ Pick the single most relevant question you haven't asked yet.
         ],
         "prompt": """
 DOMAIN CONTEXT: WORKFLOWS & APPROVALS
-When the request involves approval workflows:
-• Ask: how many approval levels — single approver or multi-level chain?
-• Ask: what happens on rejection — back to submitter, or back one level?
-• Ask: any dollar threshold that changes the approval path?
-Pick the single most relevant question you haven't asked yet.
+When the request involves approval workflows, consider these gaps:
+• How many approval levels — single approver or multi-level chain?
+• What happens on rejection — back to submitter, or back one level?
+• Any dollar threshold that changes the approval path?
+IMPORTANT: Skip any question the user has already answered. Pick the single most relevant UNANSWERED gap.
 """,
     },
 }

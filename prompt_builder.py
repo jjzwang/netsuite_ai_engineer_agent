@@ -101,6 +101,12 @@ def detect_phase(history: list[dict]) -> str:
 # =============================================================================
 # Scans the full conversation text for keywords and returns matching probes.
 # This is a Phase 0 bridge — replaced by RAG retrieval in Phase 1.
+#
+# DISABLED by default. The keyword-based probes can conflict with conversation
+# context (e.g. re-asking questions the user already answered). Enable for
+# testing or when RAG retrieval is ready to replace keyword matching.
+
+ENABLE_DOMAIN_PROBES = False
 
 # Maximum number of domain probes to inject per turn
 _MAX_PROBES = 2
@@ -112,7 +118,11 @@ def match_domain_probes(history: list[dict]) -> list[str]:
 
     Returns:
         List of prompt strings for matched domain probes (max _MAX_PROBES).
+        Returns empty list if ENABLE_DOMAIN_PROBES is False.
     """
+    if not ENABLE_DOMAIN_PROBES:
+        return []
+
     if not history:
         return []
 
